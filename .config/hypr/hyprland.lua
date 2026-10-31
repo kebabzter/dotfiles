@@ -46,6 +46,13 @@ hl.monitor({
     scale    = 1,
 })
 
+hl.monitor({
+    output = "",
+    mode = "preferred",
+    position = "auto",
+    scale = 1,
+    mirror="eDP-1"
+})
 -- hl.monitor({output="", mode="preferred", position="auto", scale="1"})
 
 ---------------------
@@ -435,3 +442,23 @@ hl.window_rule({
     move  = "20 monitor_h-120",
     float = true,
 })
+hl.window_rule({
+    name = "gpu-benchmark",
+    match = {
+        title = "^glmark2 2023[.]01$",
+    },
+    float = true,
+    size = { 800, 600 },
+    move = { 880, 212 },
+})
+
+hl.window_rule({
+    name = "gpu-monitor",
+    match = {
+        class = "gpu-monitor"
+    },
+    float = true,
+    size = { 800, 400 },
+    move = { 880, 822 },
+})
+

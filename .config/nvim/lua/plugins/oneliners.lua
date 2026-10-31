@@ -38,6 +38,7 @@ return {
         },
         config = function ()
             require("zotcite").setup({
+                key_type="better-bibtex"
                 -- your options here (see doc/zotcite.txt)
             })
         end
