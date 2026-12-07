@@ -1,0 +1,158 @@
+#!/bin/bash
+# Big centered study timer for the terminal.
+# Usage: ./timer.sh 2.5    (counts down 2.5 hours = 2h 30min)
+# Other examples: ./timer.sh 3    ./timer.sh 5    ./timer.sh 0.5
+# If you give no number, it uses 1 hour.
+ 
+hours=${1:-1}
+ 
+# Stop if the input is not a number like 3 or 2.5
+if ! [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Please give the hours as a number, for example: ./timer.sh 2.5"
+  exit 1
+fi
+ 
+# bash cannot do decimals, so awk turns hours into seconds
+seconds=$(awk -v h="$hours" 'BEGIN { printf "%.0f", h * 3600 }')
+ 
+if [ "$seconds" -lt 1 ]; then
+  echo "That is too short. Try for example: ./timer.sh 0.5"
+  exit 1
+fi
+ 
+# The big characters. Each one is 5 rows tall. Order: 0 1 2 3 4 5 6 7 8 9 and ":"
+# A "#" becomes a filled block when drawing.
+FONT=(
+  "#####" "#   #" "#   #" "#   #" "#####"   # 0
+  "  #  " " ##  " "  #  " "  #  " " ### "   # 1
+  "#####" "    #" "#####" "#    " "#####"   # 2
+  "#####" "    #" "#####" "    #" "#####"   # 3
+  "#   #" "#   #" "#####" "    #" "    #"   # 4
+  "#####" "#    " "#####" "    #" "#####"   # 5
+  "#####" "#    " "#####" "#   #" "#####"   # 6
+  "#####" "    #" "    #" "    #" "    #"   # 7
+  "#####" "#   #" "#####" "#   #" "#####"   # 8
+  "#####" "#   #" "#####" "    #" "#####"   # 9
+  " "     "#"     " "     "#"     " "       # :
+)
+ 
+# Draws the time in the middle of the screen.
+# Usage: draw "01:59:59" "optional message under the numbers"
+draw() {
+  local text=$1
+  local message=$2
+  local cols rows row i ch idx piece line cells left top frame
+ 
+  cols=$(tput cols)
+  rows=$(tput lines)
+  top=$(( (rows - 7) / 2 ))
+  frame=""
+ 
+  for row in 0 1 2 3 4; do
+    line=""
+    for (( i = 0; i < ${#text}; i++ )); do
+      ch=${text:i:1}
+      if [ "$ch" = ":" ]; then idx=10; else idx=$ch; fi
+      piece=${FONT[idx * 5 + row]}
+      line+="$piece "          # one space between characters
+    done
+    cells=${#line}
+    if [ $((cells * 2)) -le "$cols" ]; then
+      # enough room: draw every cell 2 columns wide (looks bigger)
+      line=${line//#/██}
+      line=${line// /  }
+      left=$(( (cols - cells * 2) / 2 ))
+    else
+      # small terminal: draw every cell 1 column wide
+      line=${line//#/█}
+      left=$(( (cols - cells) / 2 ))
+    fi
+    [ "$left" -lt 0 ] && left=0
+    frame+="$(tput cup $((top + row)) "$left")$line"
+  done
+ 
+  if [ -n "$message" ]; then
+    left=$(( (cols - ${#message}) / 2 ))
+    [ "$left" -lt 0 ] && left=0
+    frame+="$(tput cup $((top + 6)) "$left")$message"
+  fi
+ 
+  printf '%s' "$(tput clear)$frame"
+}
+ 
+# State file so waybar (timer-waybar) can show the timer.
+# Format: "<pid> running <end_epoch>" | "<pid> paused <seconds_left>" | "<pid> done <epoch>"
+STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/timer-state"
+# Tell waybar to refresh the timer module right away (matches "signal": 8)
+refresh_bar() {
+  pkill -RTMIN+8 -x waybar 2>/dev/null
+}
+write_state() {
+  printf '%s %s %s\n' "$$" "$1" "$2" > "$STATE_FILE"
+  refresh_bar
+}
+
+# Put the cursor back when the timer stops (also on Ctrl+C)
+cleanup() {
+  # Only remove the state file if it belongs to this timer
+  if [ -f "$STATE_FILE" ] && [ "$(cut -d' ' -f1 "$STATE_FILE")" = "$$" ]; then
+    rm -f "$STATE_FILE"
+    refresh_bar
+  fi
+  tput cnorm
+  tput cup "$(( $(tput lines) - 1 ))" 0
+  echo
+}
+trap 'cleanup; exit' INT TERM
+ 
+tput civis   # hide the cursor while the timer runs
+ 
+# Space or p = pause/resume, q = quit.
+# We remember when the timer should end. While paused, we keep the
+# seconds that are left and set a new end time when it resumes.
+end=$((EPOCHSECONDS + seconds))
+paused=0
+last=""
+write_state running "$end"
+
+while true; do
+  if [ "$paused" -eq 0 ]; then
+    seconds=$((end - EPOCHSECONDS))
+    [ "$seconds" -le 0 ] && break
+    message="Space: pause   q: quit"
+  else
+    message="PAUSED - Space to resume"
+  fi
+
+  time_text=$(printf '%02d:%02d:%02d' $((seconds / 3600)) $(((seconds % 3600) / 60)) $((seconds % 60)))
+  # Only redraw when something changed (avoids flicker)
+  if [ "$time_text|$message" != "$last" ]; then
+    draw "$time_text" "$message"
+    last="$time_text|$message"
+    refresh_bar   # keep the waybar countdown in sync with this one
+  fi
+
+  # Wait up to 0.2s for a key press (this replaces "sleep 1")
+  if IFS= read -rsn1 -t 0.2 key; then
+    case "$key" in
+      " "|p|P)
+        if [ "$paused" -eq 0 ]; then
+          paused=1
+          write_state paused "$seconds"
+        else
+          paused=0
+          end=$((EPOCHSECONDS + seconds))
+          write_state running "$end"
+        fi
+        ;;
+      q|Q) cleanup; exit 0 ;;
+    esac
+  fi
+done
+ 
+write_state done "$EPOCHSECONDS"
+draw "00:00:00" "Time's up! Take a break."
+printf '\a'
+sleep 2
+cleanup
+ 

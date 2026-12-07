@@ -2,7 +2,14 @@
   "position": "top",
   "modules-left": ["hyprland/workspaces"],
   "modules-center": ["hyprland/window"],
-  "modules-right": ["hyprland/language","network", "pulseaudio", "battery", "clock"],
+  "modules-right": ["custom/timer", "hyprland/language","network", "pulseaudio", "battery", "clock"],
+  "custom/timer": {
+    "exec": "~/.local/bin/scripts/timer-waybar",
+    "return-type": "json",
+    "interval": 1,
+    "signal": 8,
+    "hide-empty-text": true
+  },
   "clock": {
     "format": "<span foreground='#b16286'>   </span>{:%a %d %H:%M}",
     "tooltip-format": "<big>{:%Y %B}</big>\n<tt><small>{calendar}</small></tt>"

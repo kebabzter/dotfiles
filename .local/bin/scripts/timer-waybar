@@ -1,0 +1,33 @@
+#!/bin/bash
+# Waybar custom module for the "timer" script.
+# Prints JSON; empty text hides the module when no timer is running.
+
+STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/timer-state"
+
+empty() { echo '{"text": ""}'; exit 0; }
+
+[ -f "$STATE_FILE" ] || empty
+read -r pid state value < "$STATE_FILE"
+
+# Timer got killed without cleaning up (e.g. terminal closed)
+if ! kill -0 "$pid" 2>/dev/null; then
+  rm -f "$STATE_FILE"
+  empty
+fi
+
+fmt() { printf '%02d:%02d:%02d' $(($1 / 3600)) $((($1 % 3600) / 60)) $(($1 % 60)); }
+
+case "$state" in
+  running)
+    left=$((value - EPOCHSECONDS))
+    [ "$left" -lt 0 ] && left=0
+    printf '{"text": "󰔛 %s", "class": "running", "tooltip": "Timer running"}\n' "$(fmt "$left")"
+    ;;
+  paused)
+    printf '{"text": "󰏤 %s", "class": "paused", "tooltip": "Timer paused"}\n' "$(fmt "$value")"
+    ;;
+  done)
+    printf '{"text": "󰔛 Time'"'"'s up!", "class": "done", "tooltip": "Take a break"}\n'
+    ;;
+  *) empty ;;
+esac
