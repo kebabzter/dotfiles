@@ -48,11 +48,17 @@ sudo systemctl enable \
     reflector.timer
 
 echo "Linking dotfiles with stow..."
+# Must be a real folder, otherwise stow links the whole folder and
+# "systemctl --user enable" would write its links into the repo
+mkdir -p "$HOME/.config/systemd/user"
 cd "$dotfiles"
 stow --adopt .
 git checkout .
 
 rm -f "$HOME/etc"
+
+echo "Enabling user services..."
+systemctl --user enable eyebreak.service
 
 if [ ! -d "$HOME/Documents/holocron" ]; then
     echo "Cloning Obsidian vault..."

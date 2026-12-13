@@ -1,0 +1,12 @@
+[Unit]
+Description=Eye break reminder (20 seconds every 20 minutes)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/scripts/eyebreak
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

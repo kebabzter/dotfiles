@@ -1,0 +1,52 @@
+#!/bin/bash
+# 20-20-20 eye break reminder: every 20 minutes, look away for 20 seconds.
+# Runs in the background through eyebreak.service (systemd user service).
+# Usage: eyebreak [seconds between breaks] [seconds per break]
+# Example for a quick test: eyebreak 10 5
+
+interval=${1:-1200}
+break_length=${2:-20}
+
+if ! [[ "$interval" =~ ^[1-9][0-9]*$ && "$break_length" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Please give whole seconds, for example: eyebreak 1200 20"
+  exit 1
+fi
+
+step=5   # how often to check the lock screen, in seconds
+sound=/usr/share/sounds/freedesktop/stereo/complete.oga
+
+take_break() {
+  local id
+
+  # Do Not Disturb is on: skip this break
+  [ "$(swaync-client --get-dnd 2>/dev/null)" = "true" ] && return
+
+  # --transient keeps it out of the notification center history
+  id=$(notify-send --app-name=eyebreak --transient --print-id \
+    --expire-time=$((break_length * 1000)) \
+    "Eye break" "Look at something far away for $break_length seconds.")
+  sleep "$break_length"
+
+  # Replace the first notification. The sound means you can look back.
+  notify-send --app-name=eyebreak --transient --replace-id="${id:-0}" \
+    --expire-time=3000 "Eye break" "Done, you can look back."
+  pw-play "$sound" 2>/dev/null
+}
+
+# Count only the time the screen is unlocked. Locking counts as a break,
+# so the 20 minutes start over after you unlock.
+active=0
+while true; do
+  sleep "$step"
+
+  if pgrep -x gtklock > /dev/null; then
+    active=0
+    continue
+  fi
+
+  active=$((active + step))
+  if [ "$active" -ge "$interval" ]; then
+    take_break
+    active=0
+  fi
+done
