@@ -1,25 +1,100 @@
 #!/bin/bash
 # Big centered study timer for the terminal.
-# Usage: ./timer.sh 2.5    (counts down 2.5 hours = 2h 30min)
-# Other examples: ./timer.sh 3    ./timer.sh 5    ./timer.sh 0.5
+# Usage: timer 2.5    (counts down 2.5 hours = 2h 30min)
+# Other examples: timer 3    timer 5    timer 0.5
 # If you give no number, it uses 1 hour.
- 
-hours=${1:-1}
- 
-# Stop if the input is not a number like 3 or 2.5
-if ! [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-  echo "Please give the hours as a number, for example: ./timer.sh 2.5"
-  exit 1
+#
+# The timer runs in the background, so you can close the terminal.
+# Run "timer" again (without a number) to open the one that is running.
+
+# State file shared by the background timer, this view and waybar (timer-waybar).
+# Format: "<pid> running <end_epoch>" | "<pid> paused <seconds_left>" | "<pid> done <epoch>"
+# The pid is the background timer.
+STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/timer-state"
+
+# Tell waybar to refresh the timer module right away (matches "signal": 8)
+refresh_bar() {
+  pkill -RTMIN+8 -x waybar 2>/dev/null
+}
+
+# Usage: write_state <pid> <state> <value>
+# Uses mv so nobody can ever read a half-written file.
+write_state() {
+  printf '%s %s %s\n' "$1" "$2" "$3" > "$STATE_FILE.$$"
+  mv -f "$STATE_FILE.$$" "$STATE_FILE"
+  refresh_bar
+}
+
+# Fills pid, state and value. Fails if there is no live timer.
+read_state() {
+  pid="" state="" value=""
+  { read -r pid state value < "$STATE_FILE"; } 2>/dev/null
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# The background timer. It stops by itself when the state file is removed
+# or taken over by a newer timer.
+run_background() {
+  write_state "$$" running "$1"
+  while sleep 1; do
+    read_state
+    [ "$pid" = "$$" ] || exit 0
+    [ "$state" = running ] && [ "$EPOCHSECONDS" -ge "$value" ] && break
+  done
+
+  write_state "$$" done "$EPOCHSECONDS"
+  notify-send --app-name=timer "Time's up!" "Take a break."
+  sleep 10   # how long waybar keeps showing "Time's up!"
+  read_state
+  if [ "$pid" = "$$" ]; then
+    rm -f "$STATE_FILE"
+    refresh_bar
+  fi
+  exit 0
+}
+
+# Only used by this script itself, see below
+[ "$1" = "--background" ] && run_background "$2"
+
+if read_state && [ "$state" != done ]; then
+  # A timer is already running: open it, but don't silently ignore a number
+  if [ $# -gt 0 ]; then
+    echo "A timer is already running. Open it with: timer   (then q stops it)"
+    exit 1
+  fi
+else
+  hours=${1:-1}
+
+  # Stop if the input is not a number like 3 or 2.5
+  if ! [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "Please give the hours as a number, for example: timer 2.5"
+    exit 1
+  fi
+
+  # bash cannot do decimals, so awk turns hours into seconds
+  seconds=$(awk -v h="$hours" 'BEGIN { printf "%.0f", h * 3600 }')
+
+  if [ "$seconds" -lt 1 ]; then
+    echo "That is too short. Try for example: timer 0.5"
+    exit 1
+  fi
+
+  # setsid detaches it from the terminal, so closing the terminal is fine
+  rm -f "$STATE_FILE"
+  setsid "$(realpath "$0")" --background "$((EPOCHSECONDS + seconds))" \
+    < /dev/null > /dev/null 2>&1 &
+
+  # Wait until it has written the state file (2 seconds at most)
+  for (( i = 0; i < 40; i++ )); do
+    read_state && break
+    sleep 0.05
+  done
+  if ! read_state; then
+    echo "Could not start the timer."
+    exit 1
+  fi
 fi
- 
-# bash cannot do decimals, so awk turns hours into seconds
-seconds=$(awk -v h="$hours" 'BEGIN { printf "%.0f", h * 3600 }')
- 
-if [ "$seconds" -lt 1 ]; then
-  echo "That is too short. Try for example: ./timer.sh 0.5"
-  exit 1
-fi
- 
+
 # The big characters. Each one is 5 rows tall. Order: 0 1 2 3 4 5 6 7 8 9 and ":"
 # A "#" becomes a filled block when drawing.
 FONT=(
@@ -80,49 +155,45 @@ draw() {
   printf '%s' "$(tput clear)$frame"
 }
  
-# State file so waybar (timer-waybar) can show the timer.
-# Format: "<pid> running <end_epoch>" | "<pid> paused <seconds_left>" | "<pid> done <epoch>"
-STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/timer-state"
-# Tell waybar to refresh the timer module right away (matches "signal": 8)
-refresh_bar() {
-  pkill -RTMIN+8 -x waybar 2>/dev/null
-}
-write_state() {
-  printf '%s %s %s\n' "$$" "$1" "$2" > "$STATE_FILE"
-  refresh_bar
-}
-
-# Put the cursor back when the timer stops (also on Ctrl+C)
+# Put the cursor back when this view closes
 cleanup() {
-  # Only remove the state file if it belongs to this timer
-  if [ -f "$STATE_FILE" ] && [ "$(cut -d' ' -f1 "$STATE_FILE")" = "$$" ]; then
-    rm -f "$STATE_FILE"
-    refresh_bar
-  fi
   tput cnorm
   tput cup "$(( $(tput lines) - 1 ))" 0
   echo
 }
-trap 'cleanup; exit' INT TERM
- 
-tput civis   # hide the cursor while the timer runs
- 
-# Space or p = pause/resume, q = quit.
-# We remember when the timer should end. While paused, we keep the
-# seconds that are left and set a new end time when it resumes.
-end=$((EPOCHSECONDS + seconds))
-paused=0
-last=""
-write_state running "$end"
 
+# Really stop the timer, not just this view
+stop_timer() {
+  rm -f "$STATE_FILE"
+  refresh_bar
+  cleanup
+  exit 0
+}
+
+trap stop_timer INT            # Ctrl+C
+trap 'cleanup; exit' TERM
+
+tput civis   # hide the cursor while the timer is shown
+
+# Space or p = pause/resume, d = close this view, q = stop the timer.
+# The state is read again every round, so several terminals stay in sync.
+last=""
 while true; do
-  if [ "$paused" -eq 0 ]; then
-    seconds=$((end - EPOCHSECONDS))
-    [ "$seconds" -le 0 ] && break
-    message="Space: pause   q: quit"
-  else
-    message="PAUSED - Space to resume"
-  fi
+  # Gone: the timer was stopped from another terminal
+  read_state || { cleanup; exit 0; }
+
+  case "$state" in
+    running)
+      seconds=$((value - EPOCHSECONDS))
+      [ "$seconds" -le 0 ] && break
+      message="Space: pause   d: detach   q: stop"
+      ;;
+    paused)
+      seconds=$value
+      message="PAUSED - Space: resume   d: detach   q: stop"
+      ;;
+    *) break ;;
+  esac
 
   time_text=$(printf '%02d:%02d:%02d' $((seconds / 3600)) $(((seconds % 3600) / 60)) $((seconds % 60)))
   # Only redraw when something changed (avoids flicker)
@@ -136,23 +207,19 @@ while true; do
   if IFS= read -rsn1 -t 0.2 key; then
     case "$key" in
       " "|p|P)
-        if [ "$paused" -eq 0 ]; then
-          paused=1
-          write_state paused "$seconds"
+        if [ "$state" = running ]; then
+          write_state "$pid" paused "$seconds"
         else
-          paused=0
-          end=$((EPOCHSECONDS + seconds))
-          write_state running "$end"
+          write_state "$pid" running "$((EPOCHSECONDS + seconds))"
         fi
         ;;
-      q|Q) cleanup; exit 0 ;;
+      d|D) cleanup; exit 0 ;;
+      q|Q) stop_timer ;;
     esac
   fi
 done
- 
-write_state done "$EPOCHSECONDS"
+
 draw "00:00:00" "Time's up! Take a break."
 printf '\a'
 sleep 2
 cleanup
- 
