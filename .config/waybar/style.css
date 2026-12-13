@@ -128,18 +128,25 @@ button:hover {
 #custom-timer {
     margin: 2px 4px;
     padding: 0 4px;
-    color: @green;
-    border-bottom: 2px solid @green;
+    color: @off-white;
+    border-bottom: 2px solid @off-white;
 }
 
 #custom-timer.paused {
-    color: @orange;
-    border-bottom: 2px solid @orange;
+    color: alpha(@off-white, 0.5);
+    border-bottom: 2px solid alpha(@off-white, 0.5);
 }
 
 #custom-timer.done {
-    color: @red;
-    border-bottom: 2px solid @red;
+    color: @clay;
+    border-bottom: 2px solid @clay;
+}
+
+#custom-dnd {
+    margin: 2px 4px;
+    padding: 0 9px 0 4px; /* the bell is wider than its character cell, this centers it */
+    color: @clay;
+    border-bottom: 2px solid @clay;
 }
 
 #custom-vpn {

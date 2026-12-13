@@ -13,7 +13,9 @@ if ! [[ "$interval" =~ ^[1-9][0-9]*$ && "$break_length" =~ ^[1-9][0-9]*$ ]]; the
 fi
 
 step=5   # how often to check the lock screen, in seconds
-sound=/usr/share/sounds/freedesktop/stereo/complete.oga
+sounds=/usr/share/sounds/freedesktop/stereo
+start_sound=$sounds/message-new-instant.oga   # look away
+end_sound=$sounds/complete.oga                # you can look back
 
 take_break() {
   local id
@@ -25,12 +27,13 @@ take_break() {
   id=$(notify-send --app-name=eyebreak --transient --print-id \
     --expire-time=$((break_length * 1000)) \
     "Eye break" "Look at something far away for $break_length seconds.")
+  pw-play "$start_sound" 2>/dev/null &   # in the background, so the break isn't longer
   sleep "$break_length"
 
   # Replace the first notification. The sound means you can look back.
   notify-send --app-name=eyebreak --transient --replace-id="${id:-0}" \
     --expire-time=3000 "Eye break" "Done, you can look back."
-  pw-play "$sound" 2>/dev/null
+  pw-play "$end_sound" 2>/dev/null
 }
 
 # Count only the time the screen is unlocked. Locking counts as a break,

@@ -315,6 +315,7 @@ hl.bind(mainMod .. " + J",  hl.dsp.focus({ direction = "down" }))
 -- Reset waybar and sunsetr
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd("pkill sunsetr; sunsetr &"))
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("pkill waybar; waybar &"))
+hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("swaync-client -d")) -- toggle Do Not Disturb
 
 hl.bind("PRINT", hl.dsp.exec_cmd("hyprshot -m window"))
 hl.bind("SHIFT + PRINT", hl.dsp.exec_cmd("hyprshot --clipboard-only -m region"))
